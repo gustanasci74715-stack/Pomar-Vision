@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<title>AgroFlow</title>
+
+<style>
+body{font-family:Arial;background:#0f172a;color:white;margin:0;}
+h1{text-align:center;background:#020617;padding:15px;margin:0;}
+.container{padding:10px;}
+.box{background:#1e293b;margin:10px;padding:15px;border-radius:15px;}
+button{background:#22c55e;border:none;padding:10px;border-radius:10px;width:100%;}
+input,select{width:100%;padding:10px;margin:5px 0;border-radius:10px;border:none;}
+li{background:#020617;margin:8px;padding:10px;border-radius:10px;}
+#app{display:none;}
+</style>
+</head>
+
+<body>
+
+<h1>🌿 AgroFlow</h1>
+
+<!-- LOGIN -->
+<div id="auth" class="container">
+
+<h2>🔐 Entrar</h2>
+<input id="loginUser" placeholder="Email">
+<input id="loginPass" type="password" placeholder="Password">
+<button onclick="entrar()">Entrar</button>
+
+<hr>
+
+<h2>📝 Criar Conta</h2>
+<input id="regUser" placeholder="Email">
+<input id="regPass" type="password" placeholder="Password">
+<button onclick="registar()">Criar Conta</button>
+
+</div>
+
+<!-- APP -->
+<div id="app" class="container">
+
+<div class="box">
+<button onclick="upgrade()">💎 Ativar Premium</button>
+</div>
+
+<div class="box">
+<h2>🌳 Pomares</h2>
+
+<input id="nome" placeholder="Nome">
+
+<select id="variedade">
+<option>Golden Delicious</option>
+<option>Gala</option>
+<option>Rocha</option>
+</select>
+
+<input id="cidade" placeholder="Cidade">
+
+<button onclick="addPomar()">Adicionar</button>
+
+<ul id="lista"></ul>
+</div>
+
+<div class="box">
+<h2>🌦️ Meteorologia</h2>
+<button onclick="verMeteo()">Ver</button>
+<ul id="meteo"></ul>
+</div>
+
+<div class="box">
+<h2>💰 Lucro</h2>
+<input id="custos" placeholder="Custos">
+<button onclick="calcularLucro()">Calcular</button>
+<p id="res"></p>
+</div>
+
+<div class="box">
+<h2>⏰ Horários</h2>
+<button onclick="gerarHorario()">Gerar</button>
+<ul id="horarios"></ul>
+</div>
+
+</div>
+
+<script>
+
+// LOGIN
+function registar(){
+ let users=JSON.parse(localStorage.getItem("users"))||[];
+ users.push({user:regUser.value,pass:regPass.value});
+ localStorage.setItem("users",JSON.stringify(users));
+ alert("Conta criada!");
+}
+
+function entrar(){
+ let users=JSON.parse(localStorage.getItem("users"))||[];
+ let ok=users.find(u=>u.user===loginUser.value && u.pass===loginPass.value);
+
+ if(ok){
+  auth.style.display="none";
+  app.style.display="block";
+  localStorage.setItem("logado",loginUser.value);
+ }else{
+  alert("Erro login");
+ }
+}
+
+// AUTO LOGIN
+window.onload=function(){
+ if(localStorage.getItem("logado")){
+  auth.style.display="none";
+  app.style.display="block";
+ }
+}
+
+// PREMIUM
+let plano="free";
+function upgrade(){
+ plano="pro";
+ alert("Premium ativo");
+}
+
+// ADICIONAR POMAR
+async function addPomar(){
+
+ let geo=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${cidade.value}`);
+ let g=await geo.json();
+
+ let lat=g.results[0].latitude;
+ let lon=g.results[0].longitude;
+
+ let clima=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,precipitation`);
+ let c=await clima.json();
+
+ let lista=JSON.parse(localStorage.getItem("pomares"))||[];
+
+ lista.push({
+  nome:nome.value,
+  variedade:variedade.value,
+  cidade:cidade.value,
+  temp:c.current.temperature_2m,
+  hum:c.current.relative_humidity_2m,
+  chuva:c.current.precipitation
+ });
+
+ localStorage.setItem("pomares",JSON.stringify(lista));
+ carregar();
+}
+
+// CALIBRE
+function calibre(p){
+ let mm=70;
+ if(p.hum<40) mm-=10;
+ if(p.chuva>2) mm+=10;
+ return mm;
+}
+
+// PREÇO
+function preco(mm){
+ return mm>75?1.5:1;
+}
+
+// MOSTRAR
+function carregar(){
+ lista.innerHTML="";
+ let dados=JSON.parse(localStorage.getItem("pomares"))||[];
+
+ dados.forEach(p=>{
+  let mm=calibre(p);
+  let pr=preco(mm);
+
+  lista.innerHTML+=`
+  <li>
+  <b>${p.nome}</b><br>
+  🌡️ ${p.temp}°C 💧 ${p.hum}%<br>
+  📏 ${mm} mm<br>
+  💰 ${pr} €/kg
+  </li>`;
+ });
+}
+
+// METEOROLOGIA
+async function verMeteo(){
+
+ let dados=JSON.parse(localStorage.getItem("pomares"))||[];
+ meteo.innerHTML="";
+
+ for(let p of dados){
+
+  let geo=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${p.cidade}`);
+  let g=await geo.json();
+
+  let lat=g.results[0].latitude;
+  let lon=g.results[0].longitude;
+
+  let clima=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,wind_speed_10m`);
+  let c=await clima.json();
+
+  meteo.innerHTML+=`
+  <li>
+  ${p.nome}<br>
+  🌡️ ${c.current.temperature_2m}°C<br>
+  🌬️ ${c.current.wind_speed_10m} km/h
+  </li>`;
+ }
+}
+
+// LUCRO
+function calcularLucro(){
+
+ if(plano==="free"){alert("Premium");return;}
+
+ let total=0;
+ let dados=JSON.parse(localStorage.getItem("pomares"))||[];
+
+ dados.forEach(p=>{
+  let mm=calibre(p);
+  total+=500*(mm/70)*preco(mm);
+ });
+
+ let custosVal=Number(custos.value)||0;
+
+ res.innerHTML=`
+ 💰 Receita: ${Math.round(total)}€<br>
+ 🧾 Lucro: ${Math.round(total-custosVal)}€
+ `;
+}
+
+// HORÁRIOS
+function gerarHorario(){
+
+ let dados=JSON.parse(localStorage.getItem("pomares"))||[];
+ horarios.innerHTML="";
+
+ dados.forEach(p=>{
+
+  let inicio="08h";
+  let fim="17h";
+
+  if(p.temp>30){inicio="06h";fim="13h";}
+  if(p.temp>35){inicio="05h";fim="11h";}
+
+  horarios.innerHTML+=`
+  <li>${p.nome}: ${inicio} - ${fim}</li>
+  `;
+ });
+}
+
+</script>
+
+</body>
+</html>
